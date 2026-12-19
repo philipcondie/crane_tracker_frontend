@@ -17,6 +17,7 @@ import { useIsMobile } from '../hooks/useIsMobile'
 import { fmtLatLng } from '../utils'
 import { clusterIcon, craneIcon, tempIcon } from '../map/icons'
 import { CARTO_ATTRIBUTION, cartoRasterTileUrl } from '../map/basemaps'
+import { recenterOnLocation } from '../map/locationTransition'
 import { withoutCraneParam } from '../map/searchParams'
 import { US_OVERVIEW_CENTER, US_OVERVIEW_ZOOM } from '../data/seed'
 import { PillNav } from '../components/PillNav'
@@ -287,8 +288,7 @@ export default function MapPage() {
     const markers = markersRef.current
     // Deep links (?lat/lng, and ?crane handled elsewhere) are an explicit intent
     // and always win. Absent one, we paint a continental-US overview immediately
-    // — never blocking first paint on geolocation — and fly to the user's real
-    // location if/when it resolves (see below).
+    // while the browser resolves the user's location.
     let center: [number, number] = US_OVERVIEW_CENTER
     let zoom = US_OVERVIEW_ZOOM
     const latParam = Number(params.get('lat'))
@@ -300,39 +300,6 @@ export default function MapPage() {
     }
     map.setView(center, zoom)
 
-    // Geolocation: fly from the overview down to the user's location, but only if
-    // they haven't taken over navigation. `geoLatched` is our own-move guard so
-    // the flyTo we trigger doesn't count as a user interaction and cancel itself.
-    let geoActive = !hasDeepLink && 'geolocation' in navigator
-    let geoLatched = false
-    // Cancel the pending geo recenter the moment the user takes over navigation.
-    // `movestart` covers dragging, keyboard panning, and zooming. Our own flyTo
-    // also emits it, so geoLatched distinguishes that move from user navigation.
-    const cancelGeo = () => {
-      geoActive = false
-      if (geoLatched) map.stop()
-    }
-    const cancelGeoOnMove = () => {
-      if (!geoLatched) cancelGeo()
-    }
-    cancelGeoRef.current = cancelGeo
-    map.on('movestart', cancelGeoOnMove)
-    if (geoActive) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          // Between the request and its (async) resolution the user may have
-          // panned away — honor that and stay put.
-          if (!geoActive) return
-          geoLatched = true
-          map.flyTo([pos.coords.latitude, pos.coords.longitude], 13, { duration: 1.5 })
-        },
-        // Denied / unavailable / timed out: leave them on the overview to explore.
-        () => {
-          geoActive = false
-        },
-        { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
-      )
-    }
     const muted = L.tileLayer(cartoRasterTileUrl(import.meta.env.VITE_CARTO_BASEMAP_KEY), {
       subdomains: 'abcd',
       maxZoom: 19,
@@ -343,6 +310,30 @@ export default function MapPage() {
       { maxZoom: 19, attribution: '© Esri' },
     )
     muted.addTo(map)
+
+    let geoActive = !hasDeepLink && 'geolocation' in navigator
+    let cancelTransition = () => {}
+    const cancelGeo = () => {
+      geoActive = false
+      cancelTransition()
+    }
+    cancelGeoRef.current = cancelGeo
+    map.on('movestart', cancelGeo)
+    if (geoActive) {
+      navigator.geolocation.getCurrentPosition(
+        ({ coords }) => {
+          if (!geoActive) return
+          geoActive = false
+          // The setView inside the transition fires movestart synchronously.
+          map.off('movestart', cancelGeo)
+          const tiles = map.hasLayer(satLayer) ? satLayer : muted
+          cancelTransition = recenterOnLocation(map, tiles, [coords.latitude, coords.longitude])
+          map.on('movestart', cancelGeo)
+        },
+        cancelGeo,
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 },
+      )
+    }
 
     // Cluster group owns every crane marker; nothing is added to the map
     // directly (see the marker-sync effect). Options worth knowing:
@@ -385,10 +376,8 @@ export default function MapPage() {
       syncBounds()
     }, 150)
     return () => {
-      // getCurrentPosition has no cancellation API. Mark this request inactive
-      // so a late callback (including StrictMode's first mount) cannot fly a
-      // Leaflet map after it has been removed.
-      geoActive = false
+      // Ignore geolocation callbacks that arrive after the map is removed.
+      cancelGeo()
       if (cancelGeoRef.current === cancelGeo) cancelGeoRef.current = () => {}
       window.clearTimeout(t)
       window.clearTimeout(toastTimer.current)
