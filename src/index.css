@@ -81,6 +81,15 @@ a {
   filter: none;
 }
 
+.location-crossfade {
+  position: absolute;
+  inset: 0;
+  z-index: 625;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--map-bg);
+}
+
 .leaflet-control-attribution {
   font-size: 8px;
   background: rgba(255, 255, 255, 0.55);
