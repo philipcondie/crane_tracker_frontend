@@ -55,11 +55,11 @@ interface PhotoBoxProps {
 export function PhotoBox({ crane, idx, height, onPrev, onNext }: PhotoBoxProps) {
   const len = crane.imgs.length
   const pos = wrapIndex(idx, len)
-  const label = len > 0 ? `PHOTO ${pos + 1} / ${len}` : 'NO PHOTOS YET'
   return (
     <div className="photo-box hatch" style={{ height }}>
       {len > 0 && <img src={crane.imgs[pos]} alt={crane.name} />}
-      {(len > 0 || crane.photos === 0) && <span className="photo-tag">{label}</span>}
+      {len === 0 && crane.photos === 0 && <span className="photo-tag">NO PHOTOS YET</span>}
+      {len > 1 && <span className="photo-tag photo-counter">PHOTO {pos + 1} / {len}</span>}
       {len > 1 && onPrev && onNext && (
         <>
           <button className="photo-arrow" style={{ left: 8 }} onClick={onPrev} aria-label="Previous photo">
