@@ -374,6 +374,12 @@ select.ct-in {
   border-radius: 20px;
 }
 
+.photo-counter {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+}
+
 .photo-arrow {
   position: absolute;
   z-index: 3;
